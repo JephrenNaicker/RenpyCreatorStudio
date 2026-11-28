@@ -318,8 +318,9 @@ function assetPath(ctx: Ctx, source: string, folder: string, hint?: string, scen
     const dir = resolveFolder(ctx, folder);
 
     if (/^(blob:|data:|https?:)/.test(source)) {
-        if (!ctx.warnedAssets.has(source)) {
-            ctx.warnedAssets.add(source);
+        const warnKey = `${sceneId ?? ''}|${source}`;
+        if (!ctx.warnedAssets.has(warnKey)) {
+            ctx.warnedAssets.add(warnKey);
             issue(ctx, {
                 severity: 'warning',
                 code: 'asset_not_persisted',
@@ -361,7 +362,7 @@ function positionName(ctx: Ctx, p: PositionLike): string {
     const existing = ctx.transforms.get(key);
     if (existing) return existing.name;
 
-    const name = `pos_${ctx.transforms.size + 1}`;
+    const name = `pos_${hashString(key).slice(0, 8)}`; // content-based, so unrelated edits don't rename it
     // ASSUMPTION: custom_x / custom_y are 0–100 (percent of the screen).
     const xalign = pos === 'left' ? 0 : pos === 'right' ? 1 : pos === 'custom' ? (p.custom_x ?? 50) / 100 : 0.5;
     const yalign = pos === 'custom' ? (p.custom_y ?? 100) / 100 : 1;
@@ -514,22 +515,32 @@ const noteVar = (ctx: Ctx, key: string, type: VarType, sceneId: string, lineId?:
     }
 };
 
+// Values can arrive as strings ("10") from form inputs. Coerce to the registry's
+// type so we never emit `reputation >= "10"` / `$ x += "5"` (a Python TypeError).
+const coerceFor = (ctx: Ctx, key: string, v: number | boolean | string): number | boolean | string => {
+    const type = ctx.input.project.variables?.find(x => x.key === key)?.type;
+    if (type === 'number' && typeof v === 'string' && v.trim() !== '' && !isNaN(Number(v))) return Number(v);
+    if (type === 'boolean' && typeof v === 'string') return v.trim().toLowerCase() === 'true';
+    return v;
+};
+
 const effectStatement = (ctx: Ctx, fx: ChoiceEffect, sceneId: string, lineId: string): string => {
     const v = fx.variable;
+    const val = coerceFor(ctx, v, fx.value);
     switch (fx.operation) {
         case 'add':
-            noteVar(ctx, v, typeof fx.value === 'string' ? 'string' : 'number', sceneId, lineId);
-            return `$ ${v} += ${pyLiteral(fx.value)}`;
+            noteVar(ctx, v, typeof val === 'string' ? 'string' : 'number', sceneId, lineId);
+            return `$ ${v} += ${pyLiteral(val)}`;
         case 'subtract':
             noteVar(ctx, v, 'number', sceneId, lineId);
-            return `$ ${v} -= ${pyLiteral(fx.value)}`;
+            return `$ ${v} -= ${pyLiteral(val)}`;
         case 'toggle':
             noteVar(ctx, v, 'boolean', sceneId, lineId);
             return `$ ${v} = not ${v}`;
         case 'set':
         default:
-            noteVar(ctx, v, typeof fx.value as VarType, sceneId, lineId);
-            return `$ ${v} = ${pyLiteral(fx.value)}`;
+            noteVar(ctx, v, typeof val as VarType, sceneId, lineId);
+            return `$ ${v} = ${pyLiteral(val)}`;
     }
 };
 
@@ -538,9 +549,10 @@ const buildCondition = (ctx: Ctx, c: MenuChoice, sceneId: string, lineId: string
     if (parts?.length) {
         return parts
             .map((p, i) => {
-                noteVar(ctx, p.variable, typeof p.value as VarType, sceneId, lineId);
+                const val = coerceFor(ctx, p.variable, p.value);
+                noteVar(ctx, p.variable, typeof val as VarType, sceneId, lineId);
                 const tail = i < parts.length - 1 ? ` ${p.logicalOp.toLowerCase()}` : '';
-                return `${p.variable} ${p.operator} ${pyLiteral(p.value)}${tail}`;
+                return `${p.variable} ${p.operator} ${pyLiteral(val)}${tail}`;
             })
             .join(' ');
     }
@@ -556,6 +568,17 @@ const buildCondition = (ctx: Ctx, c: MenuChoice, sceneId: string, lineId: string
 
 // Returns true when every choice jumps away (nothing after the menu is reachable).
 function compileMenu(ctx: Ctx, scene: Scene, node: MenuNode, out: string[]): boolean {
+    // Ren'Py can't run a menu with no choices at all.
+    if (node.choices.length === 0) {
+        issue(ctx, {
+            severity: 'error',
+            code: 'empty_menu',
+            message: "A menu has no choices; Ren'Py can't run it. It was skipped.",
+            sceneId: scene.id,
+            lineId: node.id,
+        });
+        return false;
+    }
     out.push('menu:');
     if (node.prompt?.trim()) out.push(`${INDENT}${textLiteral(node.prompt.trim())}`);
 
@@ -590,7 +613,18 @@ function compileMenu(ctx: Ctx, scene: Scene, node: MenuNode, out: string[]): boo
         if (!body.length) body.push('pass');
         body.forEach(l => out.push(`${INDENT}${INDENT}${l}`));
     }
-    return node.choices.length > 0 && node.choices.every(c => !!c.target_scene_id);
+    // If every choice is conditional and none is met, Ren'Py stops with an error.
+    const hasCondition = (c: MenuChoice) => !!(c._conditionParts?.length || c.condition?.trim());
+    if (node.choices.every(hasCondition)) {
+        issue(ctx, {
+            severity: 'warning',
+            code: 'all_choices_conditional',
+            message: "Every choice in this menu has a condition. If none is met, Ren'Py stops with an error. Add one choice without a condition.",
+            sceneId: scene.id,
+            lineId: node.id,
+        });
+    }
+    return node.choices.every(c => !!c.target_scene_id);
 }
 
 function compileAction(ctx: Ctx, scene: Scene, node: ActionNode, stage: Stage, out: string[]) {
@@ -689,7 +723,12 @@ function compileScene(ctx: Ctx, scene: Scene, nextSceneId: string | undefined): 
 
     // The locked "initial background" line normally does this; backfill if absent.
     const first = lines[0];
-    if (!(first?.type === 'action' && (first as ActionNode).is_initial)) out.push('scene black');
+    if (!(first?.type === 'action' && (first as ActionNode).is_initial)) {
+        // Scenes never opened in the editor lack the initial line; honour the legacy field.
+        out.push(scene.background_image
+            ? `scene ${registerBackground(ctx, scene.background_image)}`
+            : 'scene black');
+    }
 
     let endsInJump = false;
     let warnedUnreachable = false;

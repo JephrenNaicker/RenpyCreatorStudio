@@ -116,8 +116,8 @@
                         </h4>
                     </div>
                     <MenuChoiceEditor :editing-node="editingMenuNode" :line-count="dialogueLines.length"
-                        :scenes="scenes" :variables="variables" @add-menu="handleAddMenuNode"
-                        @update-menu="handleUpdateMenuNode" @cancel="closeMenuEditor" />
+                        :scenes="scenes" :current-scene-id="currentSceneId" :variables="variables"
+                        @add-menu="handleAddMenuNode" @update-menu="handleUpdateMenuNode" @cancel="closeMenuEditor" />
                 </div>
 
                 <!-- Background Action Editor Panel -->
@@ -351,6 +351,7 @@ interface Props {
     sceneCharacterIds?: string[];
     musicAssets?: MusicAsset[];
     scenes?: Scene[];
+    currentSceneId?: string;
 }
 
 interface Emits {

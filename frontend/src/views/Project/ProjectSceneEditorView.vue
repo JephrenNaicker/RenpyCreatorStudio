@@ -35,7 +35,8 @@
                     :save-error="setupSaveError" @save="saveSetup" @dirty-change="setupDirty = $event" />
 
                 <DialogueEditor v-else id="scene-workspace-component" :key="currentScene?.id" :scenes="scenes"
-                    :music-assets="musicAssets" @add-music-asset="handleAddMusicAsset" :dialogue-lines="dialogueLines"
+                    :current-scene-id="currentScene?.id" :music-assets="musicAssets"
+                    @add-music-asset="handleAddMusicAsset" :dialogue-lines="dialogueLines"
                     :characters="projectCharacters" :variables="variables" :background-assets="backgroundAssets"
                     :selected-line-index="selectedLineIndex" :selected-speaker-id="selectedCharacterId"
                     :is-dirty="currentScene ? dirtyScenes.has(currentScene.id) : false"

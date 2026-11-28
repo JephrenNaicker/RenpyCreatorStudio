@@ -490,7 +490,6 @@ const scene2Lines: SceneLine[] = [
             {
                 id: 'choice_lib_1',
                 text: "Sneak a peek at the forbidden books",
-                target_scene_id: '7',
                 effects: [
                     { variable: 'forbidden_knowledge', operation: 'add', value: 10 },
                     { variable: 'academy_trust', operation: 'subtract', value: 5 }
@@ -499,7 +498,6 @@ const scene2Lines: SceneLine[] = [
             {
                 id: 'choice_lib_2',
                 text: "Ask David to tell you more about them",
-                target_scene_id: '2',
                 effects: [
                     { variable: 'academy_trust', operation: 'add', value: 5 }
                 ]
@@ -639,7 +637,6 @@ const scene3Lines: SceneLine[] = [
             {
                 id: 'choice_train_1',
                 text: "I need to uncover the truth, no matter what",
-                target_scene_id: '7',
                 effects: [
                     { variable: 'forbidden_knowledge', operation: 'add', value: 15 },
                     { variable: 'magic_power', operation: 'add', value: 10 },
@@ -649,7 +646,6 @@ const scene3Lines: SceneLine[] = [
             {
                 id: 'choice_train_2',
                 text: "That sounds dangerous. Maybe we should focus on training",
-                target_scene_id: '3',
                 effects: [
                     { variable: 'magic_power', operation: 'add', value: 5 },
                     { variable: 'academy_trust', operation: 'add', value: 10 }
@@ -742,7 +738,6 @@ const scene4Lines: SceneLine[] = [
             {
                 id: 'choice_1',
                 text: "Confront them directly - show you're not afraid",
-                target_scene_id: '4',
                 effects: [
                     { variable: 'reputation', operation: 'add', value: 10 }
                 ]
@@ -759,7 +754,6 @@ const scene4Lines: SceneLine[] = [
             {
                 id: 'choice_3',
                 text: "Call for backup from your contact",
-                target_scene_id: '4',
                 effects: [
                     { variable: 'trust_nexus', operation: 'add', value: 5 },
                     { variable: 'reputation', operation: 'subtract', value: 5 }
@@ -976,7 +970,7 @@ const scene5Lines: SceneLine[] = [
             {
                 id: 'choice_7',
                 text: "Infiltrate Nexus Corp headquarters directly - risky but fast",
-                target_scene_id: '4',
+                target_scene_id: '6',
                 effects: [
                     { variable: 'reputation', operation: 'add', value: 20 },
                     { variable: 'corruption_evidence', operation: 'add', value: 25 },
@@ -987,7 +981,7 @@ const scene5Lines: SceneLine[] = [
             {
                 id: 'choice_8',
                 text: "Find a mole inside the corporation",
-                target_scene_id: '4',
+                target_scene_id: '6',
                 effects: [
                     { variable: 'reputation', operation: 'add', value: 5 },
                     { variable: 'trust_nexus', operation: 'add', value: 20 },
@@ -998,7 +992,7 @@ const scene5Lines: SceneLine[] = [
             {
                 id: 'choice_9',
                 text: "Go public with what you have - let the people decide",
-                target_scene_id: '4',
+                target_scene_id: '6',
                 effects: [
                     { variable: 'reputation', operation: 'add', value: 30 },
                     { variable: 'corruption_evidence', operation: 'add', value: 10 },
@@ -1029,7 +1023,7 @@ const scene5Lines: SceneLine[] = [
             {
                 id: 'choice_10',
                 text: "Accept the hacker's help - trust them",
-                target_scene_id: '4',
+                target_scene_id: '6',
                 effects: [
                     { variable: 'met_mysterious_hacker', operation: 'set', value: true },
                     { variable: 'reputation', operation: 'add', value: 25 },
@@ -1040,7 +1034,7 @@ const scene5Lines: SceneLine[] = [
             {
                 id: 'choice_11',
                 text: "Decline - too risky to trust strangers",
-                target_scene_id: '4',
+                target_scene_id: '6',
                 effects: [
                     { variable: 'met_mysterious_hacker', operation: 'set', value: false },
                     { variable: 'trust_nexus', operation: 'add', value: 5 }
@@ -1124,21 +1118,18 @@ const scene6Lines: SceneLine[] = [
             {
                 id: 'choice_final_1',
                 text: "Destroy the Nexus virus at any cost",
-                target_scene_id: '6',
                 effects: [],
                 condition: "reputation >= 20"
             },
             {
                 id: 'choice_final_2',
                 text: "Expose the corruption to the media",
-                target_scene_id: '6',
                 effects: [],
                 condition: "corruption_evidence >= 25"
             },
             {
                 id: 'choice_final_3',
                 text: "Take control of the virus yourself",
-                target_scene_id: '6',
                 effects: [],
                 condition: "rebel_alliance == true"
             }

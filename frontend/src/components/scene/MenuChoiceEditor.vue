@@ -247,10 +247,17 @@
                             :value="expandedChoice.target_scene_id">
                             [Scene not found]
                         </option>
+                        <option v-if="isSelfTarget(expandedChoice.target_scene_id)"
+                            :value="expandedChoice.target_scene_id">
+                            {{ selfSceneName }} (this scene - pick another)
+                        </option>
                         <option v-for="opt in sceneOptions" :key="opt.id" :value="opt.id">
                             {{ opt.label }}
                         </option>
                     </select>
+                    <span v-if="isSelfTarget(expandedChoice.target_scene_id)" class="text-[0.7rem] text-amber-400">
+                        ⚠️ A choice can't jump to its own scene. Pick another scene or clear it.
+                    </span>
                     <span v-if="isTargetSceneMissing(expandedChoice.target_scene_id)"
                         class="text-[0.7rem] text-red-500">
                         ⚠️ This scene no longer exists in the project
@@ -295,7 +302,14 @@ interface Props {
     lineCount?: number;
     variables?: StoryVariable[];
     scenes?: Scene[];
+    currentSceneId?: string;
 }
+
+
+const isSelfTarget = (id?: string) => !!id && id === props.currentSceneId;
+const selfSceneName = computed(
+    () => props.scenes.find(s => s.id === props.currentSceneId)?.name || 'This scene'
+);
 
 const props = withDefaults(defineProps<Props>(), {
     editingNode: null,
@@ -541,18 +555,15 @@ const canSubmit = computed(() => {
 // Dropdown labels: just the scene name. If two scenes share a name, append
 // (2), (3)... so they can still be told apart without exposing the raw ID.
 const sceneOptions = computed(() => {
+    const list = props.scenes.filter(s => s.id !== props.currentSceneId);
     const seen = new Map<string, number>();
     const totals = new Map<string, number>();
-    props.scenes.forEach(s => totals.set(s.name, (totals.get(s.name) ?? 0) + 1));
-
-    return props.scenes.map(s => {
+    list.forEach(s => totals.set(s.name, (totals.get(s.name) ?? 0) + 1));
+    return list.map(s => {
         const count = (seen.get(s.name) ?? 0) + 1;
         seen.set(s.name, count);
-        const isDuplicate = (totals.get(s.name) ?? 0) > 1;
-        return {
-            id: s.id,
-            label: isDuplicate ? `${s.name} (${count})` : (s.name || 'Untitled scene'),
-        };
+        const dup = (totals.get(s.name) ?? 0) > 1;
+        return { id: s.id, label: dup ? `${s.name} (${count})` : (s.name || 'Untitled scene') };
     });
 });
 

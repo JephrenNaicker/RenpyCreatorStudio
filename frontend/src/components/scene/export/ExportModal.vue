@@ -72,7 +72,7 @@
                         <div class="flex flex-col gap-1.5">
                             <label class="flex items-start gap-2 text-xs text-slate-300 cursor-pointer">
                                 <input type="checkbox" class="accent-sky-400 mt-0.5 cursor-pointer"
-                                    :checked="startEnabled"
+                                    :checked="startEnabled" :disabled="orderedSceneIds.length === 0"
                                     @change="toggleStart(($event.target as HTMLInputElement).checked)" />
                                 <span>
                                     Generate script.rpy
@@ -233,7 +233,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import type { Character, Project, Scene } from '@/types/models';
 import {
     exportProject,
@@ -278,6 +278,13 @@ const downloading = ref(false);
 const copied = ref(false);
 
 const close = () => emit('update:open', false);
+
+// Esc closes the modal (listener is global because nothing inside is guaranteed focus).
+const onKeydown = (e: KeyboardEvent) => {
+    if (e.key === 'Escape' && props.open) close();
+};
+onMounted(() => window.addEventListener('keydown', onKeydown));
+onUnmounted(() => window.removeEventListener('keydown', onKeydown));
 
 const setOption = <K extends keyof ExportOptions>(key: K, value: ExportOptions[K]) => {
     emit('update:options', { ...props.options, [key]: value });
