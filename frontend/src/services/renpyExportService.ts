@@ -42,7 +42,7 @@ export interface ExportIssue {
 }
 
 export interface ExportFile {
-    path: string; // e.g. "game/scene_4.rpy"
+    path: string; // e.g. "game/scene_02_the_library.rpy"
     content: string;
     kind: 'scene' | 'shared' | 'stub';
     sceneId?: string;
@@ -173,8 +173,25 @@ const cleanFolder = (s?: string): string | undefined => {
     return c && !c.split('/').includes('..') ? c : undefined;
 };
 
-export const sceneLabel = (sceneId: string) => `scene_${slug(sceneId)}`;
-export const scenePath = (sceneId: string) => `game/${sceneLabel(sceneId)}.rpy`;
+// Scene naming: "scene_<order>_<name>", e.g. scene_02_the_library.
+// The order comes from the project's full scene list (sidebar order), so a
+// scene keeps the same name no matter which scenes are ticked for export.
+export interface SceneNaming {
+    label: (sceneId: string) => string;
+    path: (sceneId: string) => string;
+}
+
+export const buildSceneNaming = (scenes: Pick<Scene, 'id' | 'name'>[]): SceneNaming => {
+    const pad = Math.max(2, String(scenes.length).length);
+    const labels = new Map<string, string>();
+    scenes.forEach((s, i) => {
+        const name = s.name?.trim() ? slug(s.name) : 'untitled';
+        labels.set(s.id, `scene_${String(i + 1).padStart(pad, '0')}_${name}`);
+    });
+    // Unknown ids (dangling jumps) still need a label so the unknown_scene issue can be reported.
+    const label = (id: string) => labels.get(id) ?? `scene_${slug(id)}`;
+    return { label, path: id => `game/${label(id)}.rpy` };
+};
 export const SHARED_PATHS = {
     characters: 'game/characters.rpy',
     images: 'game/images.rpy',
@@ -230,6 +247,7 @@ export type VarType = 'number' | 'boolean' | 'string';
 
 interface Ctx {
     input: ExportInput;
+    naming: SceneNaming;
     issues: ExportIssue[];
     issueKeys: Set<string>;
     charById: Map<string, Character>;
@@ -254,6 +272,7 @@ const issue = (ctx: Ctx, i: ExportIssue) => {
 const createCtx = (input: ExportInput): Ctx => {
     const ctx: Ctx = {
         input,
+        naming: buildSceneNaming(input.scenes),
         issues: [],
         issueKeys: new Set(),
         charById: new Map(),
@@ -598,7 +617,7 @@ function compileMenu(ctx: Ctx, scene: Scene, node: MenuNode, out: string[]): boo
 
         const body: string[] = (choice.effects ?? []).map(fx => effectStatement(ctx, fx, scene.id, node.id));
         if (choice.target_scene_id) {
-            body.push(`jump ${sceneLabel(choice.target_scene_id)}`);
+            body.push(`jump ${ctx.naming.label(choice.target_scene_id)}`);
             ctx.jumps.push({ from: scene.id, to: choice.target_scene_id, lineId: node.id });
             if (choice.target_scene_id === scene.id) {
                 issue(ctx, {
@@ -757,7 +776,7 @@ function compileScene(ctx: Ctx, scene: Scene, nextSceneId: string | undefined): 
 
     if (!endsInJump) {
         if (ctx.input.options.sceneEnd === 'next_in_order' && nextSceneId) {
-            out.push(`jump ${sceneLabel(nextSceneId)}`);
+            out.push(`jump ${ctx.naming.label(nextSceneId)}`);
             ctx.jumps.push({ from: scene.id, to: nextSceneId });
         } else {
             out.push('return');
@@ -768,11 +787,11 @@ function compileScene(ctx: Ctx, scene: Scene, nextSceneId: string | undefined): 
 
 // ─── Emitters ────────────────────────────────────────────────────────────────
 
-const emitScene = (scene: Scene, body: string[]): string =>
+const emitScene = (scene: Scene, body: string[], naming: SceneNaming): string =>
     [
         HEADER,
         `# Scene: ${scene.name.replace(/\s+/g, ' ')}`,
-        `label ${sceneLabel(scene.id)}:`,
+        `label ${naming.label(scene.id)}:`,
         ...body.map(l => INDENT + l),
         '',
     ].join('\n');
@@ -827,15 +846,15 @@ const emitVariables = (ctx: Ctx): string => {
     return lines.join('\n') + '\n';
 };
 
-const emitScript = (startSceneId: string): string =>
-    [HEADER, '', 'label start:', `${INDENT}jump ${sceneLabel(startSceneId)}`, ''].join('\n');
+const emitScript = (startSceneId: string, naming: SceneNaming): string =>
+    [HEADER, '', 'label start:', `${INDENT}jump ${naming.label(startSceneId)}`, ''].join('\n');
 
-const emitStubs = (ids: string[]): string =>
+const emitStubs = (ids: string[], naming: SceneNaming): string =>
     [
         '# Placeholders for scenes that were not part of this export.',
         '# Delete a stub once the real scene file is in your game folder.',
         '',
-        ...ids.sort().flatMap(id => [`label ${sceneLabel(id)}:`, `${INDENT}return`, '']),
+        ...ids.map(naming.label).sort().flatMap(l => [`label ${l}:`, `${INDENT}return`, '']),
     ].join('\n');
 
 // ─── Entry point ─────────────────────────────────────────────────────────────
@@ -894,13 +913,13 @@ function runExport(input: ExportInput): ExportResult & { ctx: Ctx } {
         add(SHARED_PATHS.images, emitImages(ctx), 'shared');
         add(SHARED_PATHS.variables, emitVariables(ctx), 'shared');
     }
-    if (options.startSceneId) add(SHARED_PATHS.script, emitScript(options.startSceneId), 'shared');
+    if (options.startSceneId) add(SHARED_PATHS.script, emitScript(options.startSceneId, ctx.naming), 'shared');
 
     for (const scene of input.scenes) {
-        if (selected.has(scene.id)) add(scenePath(scene.id), emitScene(scene, bodies.get(scene.id)!), 'scene', scene.id);
+        if (selected.has(scene.id)) add(ctx.naming.path(scene.id), emitScene(scene, bodies.get(scene.id)!, ctx.naming), 'scene', scene.id);
     }
     if (options.stubMissingScenes && missing.size) {
-        add(SHARED_PATHS.stubs, emitStubs(Array.from(missing)), 'stub');
+        add(SHARED_PATHS.stubs, emitStubs(Array.from(missing), ctx.naming), 'stub');
     }
 
     const rank: Record<IssueSeverity, number> = { error: 0, warning: 1, info: 2 };
@@ -970,7 +989,7 @@ export function exportSharedFiles(
 // ─── Export tracking ─────────────────────────────────────────────────────────
 
 // Status of every trackable file in the project (scene files + shared files).
-// Run this for sidebar badges; look scenes up with scenePath(scene.id).
+// Run this for sidebar badges; look scenes up with buildSceneNaming(scenes).path(scene.id).
 export function getExportStatuses(input: ExportInput, records: ExportRecords): Record<string, FileStatus> {
     const { files } = exportProject({
         ...input,

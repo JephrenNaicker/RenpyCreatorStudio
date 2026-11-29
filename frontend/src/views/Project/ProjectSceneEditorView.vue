@@ -196,7 +196,7 @@ import {
     DEFAULT_EXPORT_OPTIONS,
     getExportStatuses,
     optionsFromSettings,
-    scenePath,
+    buildSceneNaming,
 } from '@/services/renpyExportService';
 import type { ExportOptions, ExportRecords, FileStatus } from '@/services/renpyExportService';
 
@@ -482,8 +482,10 @@ const sceneExportStatuses = computed<Record<string, FileStatus>>(() => {
         exportRecords.value
     );
     const out: Record<string, FileStatus> = {};
+    // Same full, sidebar-ordered scene list the exporter numbers from, so paths match.
+    const naming = buildSceneNaming(scenesWithDrafts.value);
     for (const s of scenesWithDrafts.value) {
-        const st = byPath[scenePath(s.id)];
+        const st = byPath[naming.path(s.id)];
         if (st) out[s.id] = st;
     }
     return out;
