@@ -255,6 +255,7 @@ interface Ctx {
     definedImages: Set<string>;
     backgrounds: Map<string, string>; // source path -> image name
     backgroundNames: Set<string>;
+    backgroundFiles: Map<string, string>; // source path -> original file name, extension included
     transforms: Map<string, { name: string; lines: string[] }>;
     usedVars: Map<string, VarType>;
     registryKeys: Set<string>;
@@ -280,6 +281,7 @@ const createCtx = (input: ExportInput): Ctx => {
         definedImages: new Set(),
         backgrounds: new Map(),
         backgroundNames: new Set(),
+        backgroundFiles: new Map(),
         transforms: new Map(),
         usedVars: new Map(),
         registryKeys: new Set((input.project.variables ?? []).map(v => v.key)),
@@ -315,9 +317,15 @@ function registerBackground(ctx: Ctx, path: string, name?: string): string {
     const existing = ctx.backgrounds.get(path);
     if (existing) return existing;
     const hint = name || path.split('/').pop() || 'background';
-    let candidate = `bg ${slug(hint.replace(/\.[a-z0-9]+$/i, ''))}`;
+    const stem = slug(hint.replace(/\.[a-z0-9]+$/i, ''));
+    let candidate = `bg ${stem}`;
     let n = 2;
-    while (ctx.backgroundNames.has(candidate)) candidate = `bg ${slug(hint)}_${n++}`;
+    while (ctx.backgroundNames.has(candidate)) candidate = `bg ${stem}_${n++}`;
+    // Keep the real file name (with extension) for images.rpy. The image tag above is
+    // extension-free on purpose, but the file path must keep ".jpg" / ".png".
+    const hasExt = (v: string) => /\.[a-z0-9]+$/i.test(v);
+    const pathName = path.split('/').pop() ?? '';
+    ctx.backgroundFiles.set(path, hasExt(hint) ? hint : hasExt(pathName) ? pathName : hint);
     ctx.backgroundNames.add(candidate);
     ctx.backgrounds.set(path, candidate);
     return candidate;
@@ -820,7 +828,7 @@ const emitImages = (ctx: Ctx): string => {
     if (ctx.backgrounds.size) {
         lines.push('', '# Backgrounds');
         ctx.backgrounds.forEach((name, path) => {
-            lines.push(`image ${name} = ${q(assetPath(ctx, path, 'images/bg', name.replace(/^bg /, '')))}`);
+            lines.push(`image ${name} = ${q(assetPath(ctx, path, 'images/bg', ctx.backgroundFiles.get(path)))}`);
         });
     }
     if (ctx.transforms.size) {
