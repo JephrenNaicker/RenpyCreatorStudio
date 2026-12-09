@@ -130,6 +130,15 @@
                                     files.</span>
                             </span>
                         </label>
+                        <label class="flex items-start gap-2 text-xs text-slate-300 cursor-pointer">
+                            <input type="checkbox" v-model="includeReadme"
+                                class="accent-sky-400 mt-0.5 cursor-pointer" />
+                            <span>
+                                Include README.md
+                                <span class="block text-slate-500">Setup steps and an asset checklist, placed next to
+                                    game/ in the ZIP.</span>
+                            </span>
+                        </label>
                     </section>
 
                     <!-- Issues -->
@@ -175,14 +184,17 @@
                     <template v-else>
                         <div class="flex gap-1 px-4 pt-3 border-b border-slate-700 overflow-x-auto shrink-0"
                             id="export-tabs">
-                            <button v-for="f in visibleFiles" :key="f.path" type="button"
+                            <!-- CHANGED: previewFiles instead of visibleFiles (adds the README tab) -->
+                            <button v-for="f in previewFiles" :key="f.path" type="button"
                                 class="shrink-0 flex items-center gap-2 px-3 py-2 text-xs rounded-t-md border border-b-0 cursor-pointer transition-colors"
                                 :class="activeFile?.path === f.path
                                     ? 'bg-slate-950 border-slate-700 text-slate-50'
                                     : 'bg-transparent border-transparent text-slate-400 hover:text-slate-200'"
                                 @click="activePath = f.path">
                                 <span class="font-mono">{{ baseName(f.path) }}</span>
-                                <span class="text-[10px] leading-none px-1.5 py-1 rounded border"
+                                <!-- CHANGED: v-if hides the New/Changed/Up to date badge on the README -->
+                                <span v-if="f.path !== README_PATH"
+                                    class="text-[10px] leading-none px-1.5 py-1 rounded border"
                                     :class="statusMeta(statusOf(f)).cls">
                                     {{ statusMeta(statusOf(f)).label }}
                                 </span>
@@ -211,8 +223,10 @@
             <div class="flex items-center justify-between gap-4 px-6 py-4 border-t border-slate-700 shrink-0"
                 id="export-footer-bar">
                 <p class="text-xs text-slate-500 m-0">
-                    {{ visibleFiles.length }} file{{ visibleFiles.length !== 1 ? 's' : '' }} will be saved in a ZIP
-                    (game/ folder).
+                    {{ visibleFiles.length }} file{{ visibleFiles.length !== 1 ? 's' : '' }}
+                    <!-- CHANGED: shows "+ README" when the checkbox is on -->
+                    <span v-if="readmeFile">+ README</span>
+                    will be saved in a ZIP (game/ folder).
                     <span v-if="errorCount > 0" class="text-red-400">Fix the errors first, or download anyway.</span>
                 </p>
                 <div class="flex items-center gap-3">
@@ -235,6 +249,10 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import type { Character, Project, Scene } from '@/types/models';
+import { buildReadme, README_PATH } from '@/services/readmeService';
+
+const includeReadme = ref(true);
+
 import {
     exportProject,
     optionsFromSettings,
@@ -320,8 +338,27 @@ const visibleFiles = computed(() =>
     skipUpToDate.value ? result.value.files.filter(f => statusOf(f) !== 'up_to_date') : result.value.files
 );
 
+const readmeFile = computed<ExportFile | null>(() => {
+    if (!includeReadme.value || !props.project || visibleFiles.value.length === 0) return null;
+    return {
+        path: README_PATH,
+        content: buildReadme({
+            project: props.project,
+            files: visibleFiles.value,
+            sceneNames: orderedSceneIds.value.map(sceneName),
+            issues: result.value.issues,
+        }),
+        hash: '',
+    } as ExportFile;
+});
+
+// What the user sees in the tabs and what goes in the ZIP
+const previewFiles = computed(() =>
+    readmeFile.value ? [...visibleFiles.value, readmeFile.value] : visibleFiles.value
+);
+
 const activeFile = computed(
-    () => visibleFiles.value.find(f => f.path === activePath.value) ?? visibleFiles.value[0] ?? null
+    () => previewFiles.value.find(f => f.path === activePath.value) ?? previewFiles.value[0] ?? null
 );
 
 // ── script.rpy option ──
@@ -338,6 +375,7 @@ watch(
     open => {
         if (!open) return;
         skipUpToDate.value = false;
+        includeReadme.value = true;
         activePath.value = null;
         copied.value = false;
         // One merged emit: sequential setOption() calls would each spread the same
