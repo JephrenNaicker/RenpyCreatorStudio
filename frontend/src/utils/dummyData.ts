@@ -107,7 +107,8 @@ const initialCharacters: Character[] = [
             { name: 'thinking', image_path: 'david_thinking.png', outfit: 'formal' },
             { name: 'nervous', image_path: 'david_nervous.png', outfit: 'formal' },
             { name: 'confident', image_path: 'david_confident.png', outfit: 'formal' },
-            { name: 'surprised', image_path: 'david_surprised.png', outfit: 'formal' }
+            { name: 'surprised', image_path: 'david_surprised.png', outfit: 'formal' },
+            { name: 'thinking', image_path: 'david_casual.png', outfit: 'casual' },
         ],
         created_at: '2024-01-12T10:00:00Z',
         updated_at: '2024-01-12T10:00:00Z'
