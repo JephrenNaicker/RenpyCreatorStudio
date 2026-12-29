@@ -7,7 +7,8 @@
             @select-character="handleSelectCharacter" @remove-character="openRemoveCharacterModal"
             @add-character="addCharacterToProject" @add-characters="handleAddCharactersToProject"
             @select-scene="selectScene" @add-scene="handleAddScene" @delete-scene="handleDeleteScene"
-            @update-scene="handleUpdateScene" @create-character="handleCreateCharacter" />
+            @update-scene="handleUpdateScene" @create-character="handleCreateCharacter"
+            @open-character-setup="openSetup" />
 
         <!-- Main Panel -->
         <main id="workspace-main" class="flex-1 flex flex-col overflow-hidden">
@@ -809,6 +810,18 @@ const persistScene = async (scene: Scene, lines: SceneLine[]) => {
     } finally {
         isLoading.value = false;
     }
+};
+
+// Setup & Exports is a separate page that loads the saved scenes, so save every
+// draft first. If something could not be saved, stay here and keep the edits.
+const openSetup = async () => {
+    const drafts = scenesWithDrafts.value.filter(s => dirtyScenes.value.has(s.id));
+    await Promise.all(drafts.map(s => persistScene(s, s.dialogue_lines)));
+    if (dirtyScenes.value.size > 0) {
+        showTempError('Some scene changes are not saved yet. Please try again.');
+        return;
+    }
+    router.push(`/projects/${route.params.id}/setup`);
 };
 
 const autoSaveCurrentScene = () => {
