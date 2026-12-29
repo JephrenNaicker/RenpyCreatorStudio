@@ -165,7 +165,9 @@ export function deleteVariable(
 // ─── Rename cascade (internal) ──────────────────────────────────────────────
 
 function renameVariableInScenes(scenes: Scene[], oldKey: string, newKey: string): Scene[] {
-    const regex = keyRegex(oldKey);
+    // Matches a quoted string value OR the key as a whole word, so that text
+    // inside quotes is left alone.
+    const tokens = new RegExp(`"(?:\\\\.|[^"\\\\])*"|\\b${escapeRegExp(oldKey)}\\b`, 'g');
 
     return scenes.map(scene => ({
         ...scene,
@@ -178,8 +180,12 @@ function renameVariableInScenes(scenes: Scene[], oldKey: string, newKey: string)
                 choices: menu.choices.map((choice): MenuChoice => ({
                     ...choice,
                     condition: choice.condition
-                        ? choice.condition.replace(regex, newKey)
+                        ? choice.condition.replace(tokens, match => (match === oldKey ? newKey : match))
                         : choice.condition,
+                    // The menu editor rebuilds `condition` from these parts.
+                    _conditionParts: choice._conditionParts?.map(part =>
+                        part.variable === oldKey ? { ...part, variable: newKey } : part
+                    ),
                     effects: choice.effects?.map(effect =>
                         effect.variable === oldKey ? { ...effect, variable: newKey } : effect
                     )

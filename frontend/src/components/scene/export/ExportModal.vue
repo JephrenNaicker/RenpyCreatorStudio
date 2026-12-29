@@ -441,7 +441,7 @@ const download = async () => {
     downloading.value = true;
     try {
         const slug = props.project.name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'project';
-        await downloadZip(visibleFiles.value, `${slug}_renpy.zip`);
+        await downloadZip(previewFiles.value, `${slug}_renpy.zip`);
         // Only now do we claim these files were exported.
         emit('exported', recordExport(props.records, visibleFiles.value));
     } catch (err) {

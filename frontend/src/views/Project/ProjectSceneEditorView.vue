@@ -33,7 +33,7 @@
     </div>
 
     <!-- Story Variables Modal -->
-    <VariableManager :open="showVariableManager" :variables="variables" :scenes="scenes"
+    <VariableManager :open="showVariableManager" :variables="variables" :scenes="scenesWithDrafts"
         @update:open="showVariableManager = $event" @update:variables="handleVariablesUpdate"
         @update:scenes="handleVariableRenameScenes" />
 
@@ -271,7 +271,7 @@ const getCharacterUsage = (characterId: string) => {
     const usage: { sceneId: string; sceneName: string; dialogueCount: number }[] = [];
     let totalDialogue = 0;
 
-    scenes.value.forEach(scene => {
+    scenesWithDrafts.value.forEach(scene => {
         const dialogueCount = scene.dialogue_lines.filter(
             line => isDialogueLine(line) && line.character?.id === characterId
         ).length;
@@ -413,35 +413,59 @@ const showTempError = (message: string) => {
     }, 3000);
 };
 
+// Saved scenes with any unsaved edits laid over them. VariableManager works
+// from this, so usage checks and renames see what the user sees.
+const scenesWithDrafts = computed<Scene[]>(() => scenes.value.map(scene => {
+    if (scene.id === currentScene.value?.id) return { ...scene, dialogue_lines: dialogueLines.value };
+    const draft = dirtyScenes.value.has(scene.id) ? sceneDialogueCache.value[scene.id] : undefined;
+    return draft ? { ...scene, dialogue_lines: draft } : scene;
+}));
+
 // VariableManager emits the full updated registry after create/edit/delete.
-// No backend endpoint for project.variables exists yet — mirrors the same
-// "mutate local state, TODO the persistence call" pattern handleCreateCharacter
-// uses below until projectService exposes one.
-const handleVariablesUpdate = (updated: StoryVariable[]) => {
+const handleVariablesUpdate = async (updated: StoryVariable[]) => {
     variables.value = updated;
-    // TODO: persist via projectService once an update-project-variables endpoint exists
+    if (!currentProject.value) return;
+    try {
+        const project = await updateProject(currentProject.value.id, { variables: updated });
+        if (project) currentProject.value = project;
+    } catch (err) {
+        console.error('Failed to save variables:', err);
+        error.value = 'Failed to save variables';
+    }
 };
 
-// Only fires when a variable rename cascaded into scene data (effects/conditions
-// rewritten to the new key). dialogueLines is a decoupled draft of the open
-// scene, so it needs a manual refresh — and any scene whose dialogue_lines
-// actually changed needs to be marked dirty so the rename survives a save.
-const handleVariableRenameScenes = (updatedScenes: Scene[]) => {
-    updatedScenes.forEach(updated => {
-        const previous = scenes.value.find(s => s.id === updated.id);
-        if (previous && JSON.stringify(previous.dialogue_lines) !== JSON.stringify(updated.dialogue_lines)) {
-            dirtyScenes.value.add(updated.id);
-        }
+// Fires when a variable rename rewrote scene data. Every scene that changed is
+// saved straight away, so none is left pointing at the old name.
+const handleVariableRenameScenes = async (updatedScenes: Scene[]) => {
+    const before = scenesWithDrafts.value;
+    const changed = updatedScenes.filter(updated => {
+        const previous = before.find(s => s.id === updated.id);
+        return previous && JSON.stringify(previous.dialogue_lines) !== JSON.stringify(updated.dialogue_lines);
     });
 
-    scenes.value = updatedScenes;
+    await applySceneChanges(changed);
+};
 
-    if (currentScene.value) {
-        const refreshed = updatedScenes.find(s => s.id === currentScene.value!.id);
-        if (refreshed) {
-            dialogueLines.value = [...refreshed.dialogue_lines];
+// Shared by bulk edits (variable rename, character removal): put each changed
+// scene into the editor state, then save it.
+const applySceneChanges = async (changed: Scene[]) => {
+    for (const scene of changed) {
+        scenes.value = scenes.value.map(s => (s.id === scene.id ? scene : s));
+        dirtyScenes.value.add(scene.id);
+        // Older undo snapshots would bring back what was just changed.
+        delete sceneHistory.value[scene.id];
+        delete sceneRedoHistory.value[scene.id];
+
+        if (scene.id === currentScene.value?.id) {
+            currentScene.value = scene;
+            dialogueLines.value = [...scene.dialogue_lines];
+            selectedLineIndex.value = null; // close any editor holding old data
+        } else {
+            sceneDialogueCache.value[scene.id] = [...scene.dialogue_lines];
         }
     }
+
+    await Promise.all(changed.map(scene => persistScene(scene, scene.dialogue_lines)));
 };
 
 const handleSpeakerChange = (characterId: string | null) => {
@@ -491,7 +515,8 @@ const confirmRemoveCharacter = async () => {
     // relied on autosave for `currentScene`, so edits to any *other* scene
     // the character appeared in were silently lost (never sent to
     // saveSceneService, and never reflected in ProjectDetailView).
-    let updatedScenes = scenes.value.map(scene => ({
+    const before = scenesWithDrafts.value;
+    let updatedScenes = before.map(scene => ({
         ...scene,
         character_ids: scene.character_ids.filter(id => id !== characterId)
     }));
@@ -548,34 +573,11 @@ const confirmRemoveCharacter = async () => {
         }
     }
 
-    // Persist every scene that actually changed (dialogue and/or
-    // character_ids) — comparing against the pre-mutation snapshot avoids
-    // re-saving (and re-timestamping) scenes the removed character never
-    // touched.
-    const changedScenes = updatedScenes.filter(scene => {
-        const original = scenes.value.find(s => s.id === scene.id);
-        return !original || JSON.stringify(original) !== JSON.stringify(scene);
-    });
-
-    try {
-        const savedScenes = await Promise.all(changedScenes.map(scene => saveSceneService(scene)));
-        // Merge saved (server-timestamped) versions back into local state
-        scenes.value = updatedScenes.map(scene => savedScenes.find(s => s.id === scene.id) ?? scene);
-        savedScenes.forEach(s => dirtyScenes.value.delete(s.id));
-    } catch (err) {
-        console.error('Failed to save scenes during character removal:', err);
-        error.value = 'Some scene changes could not be saved';
-    }
-
-    // Keep the open scene's dialogue editor in sync with what was just saved
-    if (currentScene.value) {
-        const refreshed = scenes.value.find(s => s.id === currentScene.value!.id);
-        if (refreshed) {
-            currentScene.value = refreshed;
-            dialogueLines.value = [...refreshed.dialogue_lines];
-            delete sceneDialogueCache.value[refreshed.id];
-        }
-    }
+    // Apply and save every scene that changed, unsaved edits included.
+    await applySceneChanges(updatedScenes.filter(scene => {
+        const original = before.find(s => s.id === scene.id);
+        return JSON.stringify(original) !== JSON.stringify(scene);
+    }));
 
     // Remove character from project roster and persist it so
     // ProjectDetailView sees the same membership on next load.
@@ -773,12 +775,15 @@ const handleReorderLines = (lines: SceneLine[]) => {
 };
 
 const saveScene = async () => {
-    const scene = currentScene.value;
-    if (!scene) return;
+    if (!currentScene.value) return;
+    await persistScene(currentScene.value, dialogueLines.value);
+};
+
+const persistScene = async (scene: Scene, lines: SceneLine[]) => {
     // Snapshot what is being sent. The user can switch scenes or keep editing
     // while the request is in flight, so nothing after the await may assume
     // that `currentScene` / `dialogueLines` still refer to what was saved.
-    const sentLines: SceneLine[] = JSON.parse(JSON.stringify(dialogueLines.value));
+    const sentLines: SceneLine[] = JSON.parse(JSON.stringify(lines));
     const sent = JSON.stringify(sentLines);
     isLoading.value = true;
     try {
