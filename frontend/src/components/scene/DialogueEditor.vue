@@ -8,7 +8,7 @@
                 @delete-line="handleDeleteLine" @update-line-position="handleUpdateLinePosition"
                 @update-line-visibility="handleUpdateLineVisibility" @insert-dialogue="handleInsertDialogue"
                 @insert-menu="handleInsertMenu" @insert-background="handleInsertBackground"
-                @insert-music="handleInsertMusic" />
+                @insert-music="handleInsertMusic" @reorder-lines="(lines) => emit('reorder-lines', lines)" />
 
             <!-- Right panel: Controls & Input -->
             <div class="flex-[2] flex flex-col gap-4 min-w-[300px]">
@@ -116,7 +116,6 @@
                         </h4>
                     </div>
                     <MenuChoiceEditor :editing-node="editingMenuNode" :line-count="dialogueLines.length"
-                        :scenes="scenes" :current-scene-id="currentSceneId" :variables="variables"
                         @add-menu="handleAddMenuNode" @update-menu="handleUpdateMenuNode" @cancel="closeMenuEditor" />
                 </div>
 
@@ -337,21 +336,18 @@ import CastSelector from '@/components/scene/CastSelector.vue';
 import DialogueHistory from '@/components/scene/DialogueHistory.vue';
 import MenuChoiceEditor from '@/components/scene/MenuChoiceEditor.vue';
 import { createDialogueLine, createMenuNode } from '@/services/dialogueService';
-import type { DialogueLine, MenuNode, ActionNode, Character, SceneLine, BackgroundAsset, MusicAsset, MusicLabel, StoryVariable, Scene } from '@/types/models';
+import type { DialogueLine, MenuNode, ActionNode, Character, SceneLine, BackgroundAsset, MusicAsset, MusicLabel } from '@/types/models';
 import type { ImagePosition } from '@/components/scene/ImagePositionSelector.vue';
 
 interface Props {
     dialogueLines: SceneLine[];
     characters: Character[];
-    variables?: StoryVariable[];
     backgroundAssets?: BackgroundAsset[];
     selectedLineIndex?: number | null;
     selectedSpeakerId?: string | null;
     isDirty?: boolean;
     sceneCharacterIds?: string[];
     musicAssets?: MusicAsset[];
-    scenes?: Scene[];
-    currentSceneId?: string;
 }
 
 interface Emits {
@@ -367,10 +363,10 @@ interface Emits {
     (e: 'update-line-visibility', payload: { index: number; visible: boolean }): void;
     (e: 'insert-line', payload: { index: number; line: SceneLine }): void;
     (e: 'add-music-asset', asset: MusicAsset): void;
+    (e: 'reorder-lines', lines: SceneLine[]): void;
 }
 
 const props = withDefaults(defineProps<Props>(), {
-    variables: () => [],
     backgroundAssets: () => [],
     selectedLineIndex: null,
     selectedSpeakerId: null,

@@ -1,42 +1,23 @@
-<!-- frontend/src/views/project/ProjectSceneEditorView.vue -->
 <template>
     <div id="scene-editor-layout" class="flex h-screen bg-gray-950">
         <!-- Left Panel -->
         <ProjectSidebar :id="`project-sidebar-${route.params.id}`" :characters="projectCharacters" :scenes="scenes"
             :selected-scene-id="currentScene?.id ?? null" :all-characters="allCharacters"
-            :project-id="String(route.params.id)" :dirty-scene-ids="dirtyScenes" :export-statuses="sceneExportStatuses"
-            @export-scenes="openExport" @select-character="handleSelectCharacter"
-            @remove-character="openRemoveCharacterModal" @add-character="addCharacterToProject"
-            @add-characters="handleAddCharactersToProject"
-            @select-scene="(scene) => { if (!leaveSetup()) return; selectScene(scene); }" @add-scene="handleAddScene"
-            @delete-scene="handleDeleteScene" @update-scene="handleUpdateScene"
-            @create-character="handleCreateCharacter" @open-character-setup="activeView = 'setup'" />
+            :project-id="String(route.params.id)" :dirty-scene-ids="dirtyScenes"
+            @select-character="handleSelectCharacter" @remove-character="openRemoveCharacterModal"
+            @add-character="addCharacterToProject" @add-characters="handleAddCharactersToProject"
+            @select-scene="selectScene" @add-scene="handleAddScene" @delete-scene="handleDeleteScene"
+            @update-scene="handleUpdateScene" @create-character="handleCreateCharacter" />
 
         <!-- Main Panel -->
         <main id="workspace-main" class="flex-1 flex flex-col overflow-hidden">
-            <!-- Conditionally show header or setup top bar -->
-            <SceneWorkspaceHeader v-if="activeView === 'editor'" :project-name="currentProject?.name"
-                :scene="currentScene" :can-undo="canUndo" :can-redo="canRedo" @save-scene="saveScene"
-                @export-scene="exportScene" @undo="undo" @redo="redo" @manage-variables="showVariableManager = true"
+            <SceneWorkspaceHeader :project-name="currentProject?.name" :scene="currentScene" :can-undo="canUndo"
+                :can-redo="canRedo" @save-scene="saveScene" @export-scene="exportScene" @undo="undo" @redo="redo"
+                @manage-variables="showVariableManager = true"
                 @back-to-project="router.push(`/projects/${route.params.id}`)" />
 
-            <div v-else class="bg-slate-950 border-b border-slate-700/80 px-6 py-4 flex justify-between items-center">
-                <h2 class="text-xl font-bold text-slate-50">Setup &amp; Exports</h2>
-                <button @click="leaveSetup"
-                    class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-semibold rounded-lg transition-colors cursor-pointer">
-                    ← Back to Scene Editor
-                </button>
-            </div>
-
-            <!-- Workspace Switcher Content -->
             <div id="workspace-content" class="flex-1 overflow-y-auto p-4">
-                <CharacterSetupView v-if="activeView === 'setup'" :project="currentProject"
-                    :characters="projectCharacters" :scenes="scenesWithDrafts" :saving="isSavingSetup"
-                    :save-error="setupSaveError" @save="saveSetup" @dirty-change="setupDirty = $event" />
-
-                <DialogueEditor v-else id="scene-workspace-component" :key="currentScene?.id" :scenes="scenes"
-                    :current-scene-id="currentScene?.id" :music-assets="musicAssets"
-                    @add-music-asset="handleAddMusicAsset" :dialogue-lines="dialogueLines"
+                <DialogueEditor id="scene-workspace-component" :key="currentScene?.id" :dialogue-lines="dialogueLines"
                     :characters="projectCharacters" :variables="variables" :background-assets="backgroundAssets"
                     :selected-line-index="selectedLineIndex" :selected-speaker-id="selectedCharacterId"
                     :is-dirty="currentScene ? dirtyScenes.has(currentScene.id) : false"
@@ -45,7 +26,8 @@
                     @speaker-change="handleSpeakerChange" @add-menu="addMenuChoice"
                     @add-background-action="handleAddBackgroundAction" @add-background-asset="handleAddBackgroundAsset"
                     @update-line-position="handleUpdateLinePosition"
-                    @update-line-visibility="handleUpdateLineVisibility" @insert-line="handleInsertLine" />
+                    @update-line-visibility="handleUpdateLineVisibility" @insert-line="handleInsertLine"
+                    @reorder-lines="handleReorderLines" />
             </div>
         </main>
     </div>
@@ -54,12 +36,6 @@
     <VariableManager :open="showVariableManager" :variables="variables" :scenes="scenes"
         @update:open="showVariableManager = $event" @update:variables="handleVariablesUpdate"
         @update:scenes="handleVariableRenameScenes" />
-
-    <!-- Ren'Py Export Modal -->
-    <ExportModal :open="showExportModal" :project="currentProject" :scenes="scenesWithDrafts"
-        :characters="projectCharacters" :scene-ids="exportSceneIds" :records="exportRecords" :options="exportOptions"
-        @update:open="showExportModal = $event" @update:options="exportOptions = $event" @exported="handleExported"
-        @goto-issue="handleGotoIssue" @open-setup="openSetupFromExport" />
 
     <!-- Character Removal Warning Modal -->
     <div v-if="showRemovalModal" class="fixed inset-0 bg-black/70 flex items-center justify-center z-50"
@@ -109,7 +85,7 @@
                             <div class="text-slate-50 font-medium">Keep as "Removed Character" placeholder</div>
                             <div class="text-slate-400 text-sm">Dialogue lines will show "[Removed: {{
                                 characterToRemove?.name
-                                }}]" and can be reassigned later</div>
+                            }}]" and can be reassigned later</div>
                         </div>
                     </label>
 
@@ -137,7 +113,7 @@
                         id="option-delete">
                         <input type="radio" v-model="removalAction" value="delete" class="mt-1" />
                         <div>
-                            <div class="font-medium text-red-400">Delete all dialogue lines</div>
+                            <div class="text-slate-50 font-medium text-red-400">Delete all dialogue lines</div>
                             <div class="text-slate-400 text-sm">⚠️ This action cannot be undone. All dialogue for this
                                 character will be permanently deleted.</div>
                         </div>
@@ -164,14 +140,12 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import ProjectSidebar from '@/components/scene/ProjectSidebar.vue';
 import SceneWorkspaceHeader from '@/components/scene/SceneWorkspaceHeader.vue';
 import DialogueEditor from '@/components/scene/DialogueEditor.vue';
 import VariableManager from '@/components/scene/VariableManager.vue';
-import ExportModal from '@/components/scene/export/ExportModal.vue';
-import CharacterSetupView from '@/components/character/CharacterSetupView.vue'; // Adjust path if placed elsewhere
 import type { Character, DialogueLine, MenuNode, ActionNode, SceneLine, Scene, Project, StoryVariable } from '@/utils/dummyData';
 import type { ImagePosition } from '@/types/models';
 import { getProject, updateProject } from '@/services/projectService';
@@ -191,15 +165,7 @@ import {
     ensureInitialBackgroundLine,
     reorderLines,
 } from '@/services/dialogueService';
-import type { BackgroundAsset, MusicAsset, ExportSettings } from '@/types/models';
-import {
-    DEFAULT_EXPORT_OPTIONS,
-    getExportStatuses,
-    optionsFromSettings,
-    buildSceneNaming,
-} from '@/services/renpyExportService';
-import type { ExportOptions, ExportRecords, FileStatus } from '@/services/renpyExportService';
-
+import type { BackgroundAsset } from '@/types/models';
 
 
 const route = useRoute();
@@ -219,8 +185,6 @@ const dirtyScenes = ref<Set<string>>(new Set());
 const isLoading = ref(false);
 const error = ref<string | null>(null);
 const autoSaveTimer = ref<number | null>(null);
-const musicAssets = ref<MusicAsset[]>([]);
-
 
 // Undo/redo history — a per-scene stack of dialogueLines snapshots taken
 // immediately *before* each mutation. Undo pops the most recent snapshot
@@ -262,10 +226,6 @@ const currentProject = ref<Project | null>(null);
 // managed via VariableManager.vue + VariableManagerService.ts
 const variables = ref<StoryVariable[]>([]);
 const showVariableManager = ref(false);
-
-const handleAddMusicAsset = (asset: MusicAsset) => {
-    musicAssets.value.push(asset);
-};
 
 // Computed: Selected character
 const selectedCharacter = computed<Character | null>(() =>
@@ -363,11 +323,6 @@ const loadProjectData = async () => {
         projectCharacterIds.value = project?.character_ids ?? chars.map(c => c.id);
         variables.value = project?.variables ?? [];
         backgroundAssets.value = project?.background_assets ?? [];
-        exportRecords.value = project?.export_records ?? {};
-        // Run options start from the project's Setup defaults, so the sidebar badges hash
-        // the same output the export dialog will produce.
-        exportOptions.value = { ...DEFAULT_EXPORT_OPTIONS, ...optionsFromSettings(project?.export_settings) };
-        musicAssets.value = project?.music_assets ?? [];
     } catch (err) {
         console.error('Failed to load project data:', err);
         error.value = 'Failed to load project data';
@@ -446,121 +401,6 @@ const handleCreateCharacter = async (characterData: Omit<Character, 'id' | 'crea
     }
 };
 
-
-// Controls whether we are viewing a scene editor or the project character setup
-const activeView = ref<'editor' | 'setup'>('editor');
-
-// ── Ren'Py export ────────────────────────────────────────────────────────────
-const showExportModal = ref(false);
-const exportSceneIds = ref<string[]>([]);
-// path -> { hash, exported_at }, persisted on the project (Project.export_records)
-const exportRecords = ref<ExportRecords>({});
-// Shared by the sidebar badges and the modal so both hash the same output.
-const exportOptions = ref<ExportOptions>({ ...DEFAULT_EXPORT_OPTIONS });
-
-// The editor keeps unsaved edits in dialogueLines / sceneDialogueCache rather
-// than scenes.value, so fold those drafts in. That way the exporter (and the
-// "changed since export" badges) always reflect what is on screen.
-const scenesWithDrafts = computed<Scene[]>(() =>
-    scenes.value.map(s => {
-        if (currentScene.value?.id === s.id) return { ...s, dialogue_lines: dialogueLines.value };
-        const cached = sceneDialogueCache.value[s.id];
-        return cached && cached.length ? { ...s, dialogue_lines: cached } : s;
-    })
-);
-
-// Export status per scene id, for the sidebar badges.
-const sceneExportStatuses = computed<Record<string, FileStatus>>(() => {
-    if (!currentProject.value) return {};
-    const byPath = getExportStatuses(
-        {
-            project: currentProject.value,
-            scenes: scenesWithDrafts.value,
-            characters: projectCharacters.value,
-            options: { ...exportOptions.value, sceneIds: [] },
-        },
-        exportRecords.value
-    );
-    const out: Record<string, FileStatus> = {};
-    // Same full, sidebar-ordered scene list the exporter numbers from, so paths match.
-    const naming = buildSceneNaming(scenesWithDrafts.value);
-    for (const s of scenesWithDrafts.value) {
-        const st = byPath[naming.path(s.id)];
-        if (st) out[s.id] = st;
-    }
-    return out;
-});
-
-const openExport = (sceneIds: string[]) => {
-    if (!sceneIds.length) return;
-    exportSceneIds.value = sceneIds;
-    showExportModal.value = true;
-};
-
-// Called after the ZIP was actually downloaded.
-const handleExported = async (records: ExportRecords) => {
-    exportRecords.value = records;
-    if (!currentProject.value) return;
-    try {
-        const updated = await updateProject(currentProject.value.id, { export_records: records });
-        if (updated) currentProject.value = updated;
-    } catch (err) {
-        console.error('Failed to persist export records:', err);
-        showTempError('Exported, but the export history could not be saved.');
-    }
-};
-
-// ── Setup & Exports ──────────────────────────────────────────────────────────
-// CharacterSetupView is a controlled view: it edits drafts and emits `save`; this is
-// where the project is persisted and every dependent piece of state is refreshed.
-const isSavingSetup = ref(false);
-const setupSaveError = ref<string | null>(null);
-const setupDirty = ref(false);
-
-const saveSetup = async (payload: { export_settings: ExportSettings; variables: StoryVariable[] }) => {
-    if (!currentProject.value) return;
-    isSavingSetup.value = true;
-    setupSaveError.value = null;
-    try {
-        const updated = await updateProject(currentProject.value.id, payload);
-        if (updated) {
-            currentProject.value = updated; // also re-hashes the sidebar export badges
-            variables.value = updated.variables ?? [];
-            exportOptions.value = { ...exportOptions.value, ...optionsFromSettings(updated.export_settings) };
-        }
-    } catch (err) {
-        console.error('Failed to save setup:', err);
-        setupSaveError.value = 'Failed to save changes. Please try again.';
-    } finally {
-        isSavingSetup.value = false;
-    }
-};
-
-// Returns false (and stays put) if the user chooses to keep their unsaved Setup edits.
-const leaveSetup = (): boolean => {
-    if (activeView.value === 'setup' && setupDirty.value && !confirm('Discard unsaved Setup & Exports changes?')) {
-        return false;
-    }
-    activeView.value = 'editor';
-    return true;
-};
-
-const openSetupFromExport = () => {
-    showExportModal.value = false;
-    activeView.value = 'setup';
-};
-
-// Issue rows in the modal jump straight to the offending line.
-const handleGotoIssue = ({ sceneId, lineId }: { sceneId: string; lineId: string }) => {
-    const target = scenes.value.find(s => s.id === sceneId);
-    if (!target) return;
-    if (!leaveSetup()) return;
-    if (currentScene.value?.id !== sceneId) selectScene(target);
-    const index = dialogueLines.value.findIndex(l => l.id === lineId);
-    if (index >= 0) selectLine(index);
-};
-
-
 // ── Helper for error toast ──
 const showTempError = (message: string) => {
     const toast = document.createElement('div');
@@ -579,16 +419,7 @@ const showTempError = (message: string) => {
 // uses below until projectService exposes one.
 const handleVariablesUpdate = (updated: StoryVariable[]) => {
     variables.value = updated;
-    // Persist on the project so Setup & Exports (and a reload) see the same registry.
-    if (!currentProject.value) return;
-    updateProject(currentProject.value.id, { variables: updated })
-        .then(saved => {
-            if (saved) currentProject.value = saved;
-        })
-        .catch(err => {
-            console.error('Failed to persist variables:', err);
-            showTempError('Variables changed, but could not be saved.');
-        });
+    // TODO: persist via projectService once an update-project-variables endpoint exists
 };
 
 // Only fires when a variable rename cascaded into scene data (effects/conditions
@@ -719,7 +550,7 @@ const confirmRemoveCharacter = async () => {
 
     // Persist every scene that actually changed (dialogue and/or
     // character_ids) — comparing against the pre-mutation snapshot avoids
-    // re-saving (and updating the timestamps of) scenes the removed character never
+    // re-saving (and re-timestamping) scenes the removed character never
     // touched.
     const changedScenes = updatedScenes.filter(scene => {
         const original = scenes.value.find(s => s.id === scene.id);
@@ -917,7 +748,7 @@ const handleUpdateLineVisibility = ({ index, visible }: { index: number; visible
 // already never offers that position. Re-assigns `order` the same way
 // deleteLine does, and selects the new (blank) line so it opens straight in
 // the right-side editor for the user to fill in.
-const handleInsertLine = async ({ index, line }: { index: number; line: SceneLine }) => {
+const handleInsertLine = ({ index, line }: { index: number; line: SceneLine }) => {
     pushHistory();
 
     const first = dialogueLines.value[0];
@@ -928,31 +759,45 @@ const handleInsertLine = async ({ index, line }: { index: number; line: SceneLin
     lines.splice(clampedIndex, 0, line);
     dialogueLines.value = reorderLines(lines);
 
-    if (currentScene.value) dirtyScenes.value.add(currentScene.value.id);
-    scheduleAutoSave();
-
-    // Force DialogueEditor's selectedLineIndex watcher to fire even when the
-    // new index equals the old one, so the right-hand panel reloads the new line.
-    selectedLineIndex.value = null;
-    await nextTick();
     selectedLineIndex.value = clampedIndex;
     selectedCharacterId.value = isDialogueLine(line) ? (line.character?.id || null) : null;
+    if (currentScene.value) dirtyScenes.value.add(currentScene.value.id);
+    scheduleAutoSave();
+};
+
+const handleReorderLines = (lines: SceneLine[]) => {
+    pushHistory();
+    dialogueLines.value = reorderLines(lines);
+    if (currentScene.value) dirtyScenes.value.add(currentScene.value.id);
+    scheduleAutoSave();
 };
 
 const saveScene = async () => {
-    if (!currentScene.value) return;
+    const scene = currentScene.value;
+    if (!scene) return;
+    // Snapshot what is being sent. The user can switch scenes or keep editing
+    // while the request is in flight, so nothing after the await may assume
+    // that `currentScene` / `dialogueLines` still refer to what was saved.
+    const sentLines: SceneLine[] = JSON.parse(JSON.stringify(dialogueLines.value));
+    const sent = JSON.stringify(sentLines);
     isLoading.value = true;
     try {
-        const updated = await saveSceneService({
-            ...currentScene.value,
-            dialogue_lines: [...dialogueLines.value],
-        });
+        const updated = await saveSceneService({ ...scene, dialogue_lines: sentLines });
         const index = scenes.value.findIndex(s => s.id === updated.id);
         if (index !== -1) scenes.value[index] = updated;
-        currentScene.value = updated;
-        delete sceneDialogueCache.value[updated.id];
-        dirtyScenes.value.delete(updated.id);
-        showTempSuccess('Scene saved!');
+
+        const isStillOpen = currentScene.value?.id === updated.id;
+        if (isStillOpen) currentScene.value = updated;
+
+        const latest = isStillOpen ? dialogueLines.value : sceneDialogueCache.value[updated.id];
+        if (!latest || JSON.stringify(latest) === sent) {
+            delete sceneDialogueCache.value[updated.id];
+            dirtyScenes.value.delete(updated.id);
+            showTempSuccess('Scene saved!');
+        } else if (isStillOpen) {
+            // Edited during the save: stays dirty, save again shortly.
+            scheduleAutoSave();
+        }
     } catch (err) {
         console.error('Failed to save scene:', err);
         error.value = 'Failed to save scene';
@@ -972,7 +817,7 @@ const scheduleAutoSave = () => {
     if (autoSaveTimer.value) {
         clearTimeout(autoSaveTimer.value);
     }
-    autoSaveTimer.value = window.setTimeout(() => {
+    autoSaveTimer.value = setTimeout(() => {
         if (hasUnsavedChanges.value && currentScene.value) {
             console.log('Auto-saving scene...');
             saveScene();
@@ -996,7 +841,8 @@ const exportScene = () => {
         alert('No scene selected to export');
         return;
     }
-    openExport([currentScene.value.id]);
+    console.log('Exporting scene:', currentScene.value);
+    alert('Export feature coming soon!');
 };
 
 const undo = () => {

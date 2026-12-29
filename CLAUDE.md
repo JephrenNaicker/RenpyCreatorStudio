@@ -10,7 +10,16 @@ Only the frontend works. It runs on in-memory sample data, so edits are lost on 
 
 ## Commands
 
-Run from `frontend/` (Node `^20.19.0 || >=22.12.0`):
+The project is normally started with Docker, from the repository root:
+
+```bash
+docker compose build frontend
+docker compose up -d frontend    # http://localhost:5173
+```
+
+`frontend/` is mounted into the container, so source edits do not need a rebuild. `up frontend` also starts the backend container (`depends_on`), which shows as running although the API fails to load; check `docker compose logs backend`.
+
+For checks, or to run without Docker, work from `frontend/` (Node `^20.19.0 || >=22.12.0`):
 
 ```bash
 npm install
@@ -81,6 +90,23 @@ Rules to keep:
 
 `zipService.ts` is a handwritten, uncompressed ZIP writer. `jszip` and `vuedraggable` are installed but not used; drag-and-drop uses native HTML5 events.
 
+## Design principles (SOLID for Vue)
+
+The goal is to connect the frontend to the Python backend with few changes to the UI. Apply these to new code and to code you are already changing. Do not restructure unrelated files or add abstractions with no current use.
+
+- **Single responsibility.** Views load data and coordinate; components render props and emit events; composables hold reusable stateful logic; services do data access or pure domain logic. Put new stateful logic in `src/composables/useXxx.ts` (create the folder when first needed) rather than growing `ProjectSceneEditorView.vue`. Good candidates to extract from it: undo/redo history, scene drafts and autosave, export state, character removal.
+- **Open/closed.** Add behaviour through new components, slots or union members instead of more flags on existing ones. A new `SceneLine` type or `action_type` needs a card component, a factory in `dialogueService.ts` and a compiler branch in `renpyExportService.ts`.
+- **Liskov substitution.** Interchangeable implementations must behave alike. The dummy and API versions of a service need the same signatures, return shapes and "not found" result (`null`). Line cards should share the same core props and events.
+- **Interface segregation.** Pass a component only the props it uses, and keep service interfaces per resource. Avoid passing a whole `Project` when a field or two is enough.
+- **Dependency inversion.** Views and composables depend on `services/*Service.ts`, never on `api.ts`, axios or the `dummyData.ts` arrays. Presentational components do not fetch or persist data; they may use pure services. `HomeView.vue` currently imports the dummy arrays directly and should move to services.
+
+### Connecting the backend
+
+- Move one resource at a time (projects, then characters, then scenes) by replacing service bodies with `api.ts` calls. Views should not need to change.
+- Map backend responses to `types/models.ts` inside the service if the shapes differ. Turn a 404 into `null` where the current signature returns `null`.
+- Real requests are slow and can fail. After an `await`, do not assume the open scene or its lines are unchanged. Dummy services also return live references to stored objects, while an API returns copies, so save explicitly instead of relying on mutation.
+- Apply the same separation in FastAPI: routers handle HTTP, `app/services/` holds business logic, `schemas/` defines the API contract, and the session is injected with `Depends(get_db)`.
+
 ## Conventions
 
 - Vue 3 `<script setup lang="ts">` with typed `defineProps`/`defineEmits`. Vue and service files use 4-space indentation and semicolons, despite the 2-space `.editorconfig`; match the file you are editing.
@@ -97,6 +123,7 @@ Check whether these still apply before relying on them, and remove entries once 
 - **Path casing:** Git tracks `views/Character/` and `views/Project/`, but imports use lowercase. This works on Windows and breaks on case-sensitive systems (Linux, and CI or image builds there).
 - **Scene switching can mix up scenes:** `selectScene()` starts `saveScene()` without awaiting it. When the save finishes it sets `currentScene` back to the old scene while `dialogueLines` holds the new one, so a later save can overwrite the old scene. Found by reading the code; not reproduced in the app.
 - **Line reordering is not saved:** `DialogueHistory` emits `reorder-lines`, but `DialogueEditor` does not handle it.
+- **Actions on unsaved reordered lines hit the wrong line:** after a drag, `DialogueHistory` shows its own reordered copy until "Save new order" is clicked, but edit, delete and select events send indexes from that copy to a parent still using the old order.
 - **Variable renames miss conditions:** `renameVariableInScenes()` updates `condition` but not `_conditionParts`, so exports still use the old name.
 - **README missing from exports:** `ExportModal.download()` zips `visibleFiles`, which excludes the README shown in the preview (`previewFiles` includes it).
 - **`/projects/:id/setup` has no data:** the route passes only `id`, but `CharacterSetupView` needs `project`, `characters` and `scenes`.

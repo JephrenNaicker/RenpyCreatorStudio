@@ -112,8 +112,7 @@ const handleFileUpload = (event: Event) => {
     const newAsset: BackgroundAsset = {
         id: `bg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         name: file.name,
-        path: objectUrl,
-        createdAt: new Date().toISOString(),
+        path: objectUrl
     };
 
     emit('add-background', newAsset);

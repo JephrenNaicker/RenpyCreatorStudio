@@ -8,11 +8,6 @@
             <div class="flex items-center gap-3">
                 <span class="text-slate-400 text-xs bg-sky-400/10 px-3 py-1 rounded-full">{{ dialogueLines.length }}
                     lines</span>
-                <button v-if="hasReordered"
-                    class="text-sky-400 bg-sky-400/10 hover:bg-sky-400/20 px-3 py-1 rounded-full text-xs transition-all duration-200 hover:scale-105 border-0 cursor-pointer"
-                    @click="saveReorderedLines" title="Save new order">
-                    💾 Save Order
-                </button>
             </div>
         </div>
         <div
@@ -120,7 +115,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
+import { ref, computed, onMounted, onUnmounted } from 'vue';
 import DialogueCard from '@/components/scene/cards/DialogueCard.vue';
 import MenuCard from '@/components/scene/cards/MenuCard.vue';
 import ActionCard from '@/components/scene/cards/ActionCard.vue';
@@ -173,32 +168,19 @@ const dragState = ref({
     fromIndex: null as number | null
 });
 
-const hasReordered = ref(false);
-const reorderedLines = ref<SceneLine[]>([...props.dialogueLines]);
-
-watch(() => props.dialogueLines, (newLines) => {
-    if (!hasReordered.value) {
-        reorderedLines.value = [...newLines];
-    }
-}, { deep: true });
-
-const displayLines = computed(() => {
-    return hasReordered.value ? reorderedLines.value : props.dialogueLines;
-});
-
 type HistoryItem =
     | { kind: 'divider'; index: number }
     | { kind: 'line'; index: number; line: SceneLine };
 
 const historyItems = computed<HistoryItem[]>(() => {
     const items: HistoryItem[] = [];
-    displayLines.value.forEach((line, index) => {
+    props.dialogueLines.forEach((line, index) => {
         if (index > 0) {
             items.push({ kind: 'divider', index });
         }
         items.push({ kind: 'line', index, line });
     });
-    items.push({ kind: 'divider', index: displayLines.value.length });
+    items.push({ kind: 'divider', index: props.dialogueLines.length });
     return items;
 });
 
@@ -240,7 +222,7 @@ const handleEditLine = (index: number) => {
 };
 
 const handleDeleteLine = (index: number) => {
-    if (isLockedLine(displayLines.value[index], index)) return;
+    if (isLockedLine(props.dialogueLines[index], index)) return;
     emit('delete-line', index);
 };
 
@@ -257,7 +239,7 @@ const updateLinePosition = (index: number, position: ImagePosition | undefined) 
 };
 
 const handleDragStart = (event: DragEvent, index: number) => {
-    if (isLockedLine(displayLines.value[index], index)) {
+    if (isLockedLine(props.dialogueLines[index], index)) {
         event.preventDefault();
         return;
     }
@@ -277,7 +259,7 @@ const handleDragEnd = () => {
 };
 
 const handleDragOver = (event: DragEvent, index: number) => {
-    if (index === 0 && isLockedLine(displayLines.value[0], 0)) return;
+    if (index === 0 && isLockedLine(props.dialogueLines[0], 0)) return;
     if (dragState.value.draggingIndex !== null && dragState.value.draggingIndex !== index) {
         dragState.value.dragOverIndex = index;
     }
@@ -298,21 +280,20 @@ const handleDrop = (event: DragEvent, toIndex: number) => {
         return;
     }
 
-    if (toIndex === 0 && isLockedLine(reorderedLines.value[0], 0)) {
+    if (toIndex === 0 && isLockedLine(props.dialogueLines[0], 0)) {
         dragState.value.dragOverIndex = null;
         dragState.value.draggingIndex = null;
         dragState.value.fromIndex = null;
         return;
     }
 
-    const lines = [...reorderedLines.value];
+    const lines = [...props.dialogueLines];
     const [movedLine] = lines.splice(fromIndex, 1);
-    if (movedLine) {
-        lines.splice(toIndex, 0, movedLine);
-    }
+    if (!movedLine) return;
+    lines.splice(toIndex, 0, movedLine);
 
-    reorderedLines.value = lines;
-    hasReordered.value = true;
+    // Apply immediately, so card indexes always match the parent's array.
+    emit('reorder-lines', lines);
 
     if (props.selectedLineIndex !== null) {
         let newSelectedIndex = props.selectedLineIndex;
@@ -329,11 +310,6 @@ const handleDrop = (event: DragEvent, toIndex: number) => {
     dragState.value.draggingIndex = null;
     dragState.value.dragOverIndex = null;
     dragState.value.fromIndex = null;
-};
-
-const saveReorderedLines = () => {
-    emit('reorder-lines', reorderedLines.value);
-    hasReordered.value = false;
 };
 
 const handleClickOutside = (event: MouseEvent) => {
